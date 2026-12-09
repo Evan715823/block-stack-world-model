@@ -1,0 +1,48 @@
+\section{Method}
+Our main pipeline trains an RGB flow-matching teacher~\cite{lipman2023flow} on scripted demonstrations, then trains a student to generate actions in one network pass. Encoder and world-model variants test alternative ways to represent observations and use predicted outcomes.
+
+\subsection{Demonstration data and policy inputs}
+The supplied BC Policy 20K dataset contains 20,000 episodes collected by a scripted controller with access to simulator state. Data collection adds Gaussian action noise in 90\% of episodes, with scales between 0.005 and 0.2, and records executed actions. Such trajectories expose dynamics models to mistakes, but noisy executed controls are imperfect imitation targets. The supplied policy pipeline accordingly filters high-noise episodes. We instead re-record demonstrations with a modified scripted controller to obtain action targets without added noise.
+
+The resulting dataset contains 5,000 training rollouts and 100 separate validation rollouts, including unsuccessful episodes. The controller chooses box order by height and position on the table. It uses a common finger-opening setting calibrated for a 55 mm box. It still reads simulator state and adjusts finger closure to box width and material. No execution noise is added. Data preprocessing stores intended and executed actions separately, checks array shapes and finite values, verifies checksums, and computes normalization statistics from training data only (Figure~\ref{fig:data}). A 52-dimensional training-only target describes box size, material, and pose during training. Inference uses images and executed-action history only.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{figures/data_pipeline.pdf}
+\caption{Demonstration preparation. Intended and executed actions coincide in these noise-free recordings but remain separate fields. Box labels are used only during training.}\label{fig:data}
+\end{figure}
+
+\subsection{RGB teacher and encoder variants}
+The RGB teacher uses three observations and eight previous action blocks. Its convolutional encoder combines the two camera views side by side, pools their features on a spatial grid, and projects the result to 192 features. An eight-layer, eight-head transformer of width 512 predicts up to 16 future action blocks. The deployed controller executes one five-control block before observing again.
+
+Let $c_b$ denote the visual and action-history context for minibatch example $b$, $a_{bh}$ a normalized expert block in $\mathbb R^{125}$ (five 25-dimensional controls), and $m_{bh}$ a mask marking valid blocks. Training draws independent $t_{bh}\sim\mathcal U[0,1]$ and $\xi_{bh}\sim\mathcal N(0,I)$ for each future block. With padded targets set to zero, it constructs
+\begin{equation}
+ x_{bh}=(1-t_{bh})a_{bh}+t_{bh}\xi_{bh},\qquad
+ \mathcal L_{\mathrm{FM}}=
+ \frac{\sum_{b,h}m_{bh}\|v_\theta(c_b,X_b,\mathbf t_b)_h-(\xi_{bh}-a_{bh})\|_2^2}
+ {125\max(1,\sum_{b,h}m_{bh})}.
+\end{equation}
+Here $v_\theta$ predicts flow velocity, $H$ is the number of future blocks, $X_b=(x_{bh})_{h=1}^{H}$ and $\mathbf t_b=(t_{bh})_{h=1}^{H}$ are the full noisy sequence and the noise levels for its blocks. The loss averages over coordinates and valid blocks across the minibatch. An auxiliary head predicts the 52 box attributes from visual features, with mean-squared error weighted by 0.1. Sampling integrates the predicted velocity from noise at $t=1$ to actions at $t=0$. The selected RGB sampler uses three Euler steps on the shifted grid $t=2u/(1+u)$, where $u$ decreases uniformly from one to zero.
+
+The teacher trains for 100,000 updates. Encoder alternatives use fixed features from the supplied visual world model, denoted SMWM, a $192\!\rightarrow\!512\!\rightarrow\!192$ adapter on those features, or joint fine-tuning from SMWM initialization. Fine-tuning uses one tenth of the policy learning rate for the encoder. All variants predict the same action blocks.
+
+\subsection{One-pass RS-IMLE student}
+Following rejection-based implicit matching~\cite{vashist2024rsimle,rana2025imle}, the student initializes from the RGB teacher and trains for 60,000 additional updates. Its one-pass generator is
+\begin{equation}
+ g_\theta(c,z)=z-v_\theta(c,z,1).
+\end{equation}
+For each example, it draws 20 Gaussian noise candidates $z_k$ and computes $d_k=\|g_\theta(c,z_k)-a_1\|_2/\sqrt{125}$. It selects the nearest candidate satisfying $d_k>\epsilon$, with recorded rejection radius $\epsilon=0.0063429$ in normalized action units. $\mathcal L_{\mathrm{match}}$ averages coordinate-wise squared error over valid first blocks with an eligible candidate; it is zero if no candidate qualifies. Candidate search does not propagate gradients. Training on the selected candidate updates both the action network and visual encoder.
+
+The student also matches $T(c,z)$, the fixed teacher's output after ten uniformly spaced Euler steps from the same noise input. Distillation draws zero noise with probability 0.25 and Gaussian noise otherwise. The combined objective is
+\begin{equation}
+ \mathcal L=\mathcal L_{\mathrm{match}}
+ +\mathbb E_{c,z}\!\left[\frac{\|g_\theta(c,z)-T(c,z)\|_2^2}{125}\right]
+ +0.1\mathcal L_{\mathrm{visual}}.
+\end{equation}
+Both action losses train the first block, which is the block executed by the controller. The selected inference configuration sets $z=0$ and evaluates the trained generator once. This comparison measures the combined effect of matching and distillation.
+
+\subsection{World-model variants}
+The ACT-JEPA-style model~\cite{vujinovic2026actjepa} trains an RGB FM action branch jointly with a predictor of future visual features conditioned on actions. A four-layer predictor forecasts frozen SMWM features at offsets 1, 2, 4, 8, and 16 blocks, and also predicts the number of stacked boxes. The objective adds smooth-L1 feature-prediction loss with weight 1.0 and count cross-entropy with weight 0.1. At inference, the selected 100,000-update checkpoint uses only the action branch.
+
+The TD-MPC2-style model~\cite{hansen2024tdmpc2} predicts future states in a 512-dimensional feature space normalized with SimNorm. It predicts six action blocks ahead, uses changes in stack size as rewards, and trains five action-value (Q) heads with implicit Q-learning value targets~\cite{kostrikov2022iql}. Stage 1 uses 100,000 demonstration updates. Stage 2 adds 50,000 updates with 1,500 RGB-policy rollouts, used to train state predictions and value estimates without expert-action labels. Evaluation compares direct policy actions (the prior) with candidates ranked by predicted returns or Q values. Both model families are adaptations of the cited methods.
+
+The privileged FM diagnostic instead receives a 190-dimensional simulator state and 16 past action blocks. We report it separately because camera-only policies cannot access this state.

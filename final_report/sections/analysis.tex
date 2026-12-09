@@ -1,0 +1,34 @@
+\section{Failure Analysis and Spatial Generalization}
+\subsection{Failures of the selected student}
+The selected RS-IMLE student fails 24 of the 200 development episodes. Although 184 episodes reach a peak four-box count, only 176 satisfy the hands-free success criterion. Reaching a complete stack and preserving it through release are distinct challenges.
+
+Seventeen failed episodes finish with fewer stacked boxes than their earlier peak. Across all 24 failures, the median interval from the last increase in peak stack size to episode end is 776 controls, or 77.6 simulated seconds. These results point to lost progress and stalled stacking. Stack counts alone cannot tell whether a decrease reflects a collapse or a temporary change in support, so they cannot fully explain the failures.
+
+\subsection{OOD Scene Analysis and Generalization}\label{sec:ood}
+\paragraph{Scene design.}
+We test generalization beyond four familiar box starting positions. Figure~\ref{fig:ood-layouts} shows nominal positions, nearby displacements up to $\pm40$ mm (jitter), clustered boxes, one-sided layouts, and positions sampled throughout the allowed workspace (free). Box properties, cameras, and goal remain fixed across layouts; geometric checks reject invalid arrangements. We also test scenes with fewer boxes.
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{figures/ood_layouts.pdf}
+\caption{Initial front-camera views of the same four-box scene (seed 6200014) under five layouts. Frames come from recorded rollouts. Only box starting positions change; the green goal region stays fixed.}\label{fig:ood-layouts}
+\end{figure}
+
+\paragraph{Current failures.}
+The pilot crosses five layouts with two, three, or four boxes on two base scenes, requiring all available boxes to be stacked. All six policies fail all 28 episodes outside the four-box nominal reference. On that reference, five policies succeed in 2/2 episodes and TD-MPC in 1/2. A rerun on two other base scenes yields 0/28 for RS-IMLE, ACT-JEPA, TD-MPC, and SMWM-FM. These small pilots reveal failures even with fewer boxes, but cannot establish their frequency across all layouts.
+
+\paragraph{Pickup-alignment diagnosis.}
+In 12 jitter scenes, a scripted teacher places the first box before SMWM-FM takes over. The unmodified policy places the second box in 2/12 scenes. Horizontal wrist correction toward the target raises this to 7/12. Adding width-dependent closure and waiting for alignment achieves 5/12. These diagnostics use simulator geometry and a 450-control limit. In seven scenes with measurable closure in both variants, median horizontal error falls from 41.2 to 3.3 mm. Better alignment recovers some pickups, but extra grasp rules do not consistently help.
+
+\paragraph{Progress: correction from camera images.}
+Two small networks replace simulator geometry with RGB features or fixed SMWM patch features. Each estimates the grasp point and remaining boxes from two calibrated cameras, then corrects horizontal wrist motion during descent. SMWM-FM supplies the other commands. Both train on the same nominal demonstrations without jitter scenes. Correction assumes fixed cameras and approximate box locations and may not activate if the policy misses a box (Appendix~\ref{app:ood-adaptation}).
+
+Evaluation uses 100 new paired nominal/jitter scenes from episode start. On jitter, the unmodified policy completes 0/100 towers, RGB correction 2/100, and SMWM-feature correction 4/100. Progress is clearer for partial towers: the number reaching two boxes rises from 5 to 20 and 12, respectively (Figure~\ref{fig:jitter}). Nominal full-tower counts are 23, 32, and 25. Nominal denotes original box positions; box selection and appearance differ from development. Thus, 23\% here and 72.5\% in development describe different scene distributions.
+\begin{figure}[ht]
+\centering\includegraphics[width=.82\linewidth]{figures/jitter_progress.pdf}
+\caption{SMWM-FM with image-based wrist correction on 100 paired scenes per layout. Counts are cumulative: larger stable towers also count toward smaller sizes.}\label{fig:jitter}
+\end{figure}
+
+\paragraph{Fine-tuning and spatial accuracy.}
+SMWM-FM fine-tuning raises second placements from 2 to 11 on 20 paired jitter scenes, but completes only 1/20 towers; a later fine-tune reaches 1/100. RS-IMLE continuation achieves 0/20 under a different protocol, preventing a matched comparison. These policies use adapted features without the dynamics predictor. A second-pick probe yields median position errors of 24.3 mm from pooled features and 10.0 mm from spatial patches after fine-tuning, supporting retention of spatial detail. Appendix~\ref{app:ood-adaptation} details these preliminary results and limitations.
+
+\paragraph{Implications.}
+SMWM-feature correction solves only two more scenes than RGB correction, with one training run per network. Reliable stacking and transfer to RS-IMLE remain unresolved. Appendix Figure~\ref{fig:failure-montage} shows examples.

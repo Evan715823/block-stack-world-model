@@ -1,0 +1,35 @@
+\section{Policy Comparisons and Ablations}
+\subsection{Selected policies}
+The one-pass student leads development success at 176/200, followed by the RGB teacher at 168/200. Appendix Figure~\ref{fig:development} compares all five selected visual policies. The privileged diagnostic achieves 160/200 with an initial-noise scale of one; visual policies use zero initial noise.
+
+\subsection{Experiment A: candidate ranking}
+Table~\ref{tab:official} compares policies with different uses of world models: RGB FM and RS-IMLE train without one, SMWM FM fine-tunes a pretrained encoder, and ACT-JEPA and TD-MPC learn predictive models. By mean peak boxes, they rank ACT-JEPA, RS-IMLE, RGB FM, TD-MPC, and SMWM FM. RS-IMLE leads full-tower success and latency (Figure~\ref{fig:official-tradeoff}). These comparisons include training differences. Experiment A isolates ranking for TD-MPC and SMWM-FM; it does not test ranking for the headline RS-IMLE student.
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{figures/official_tradeoff.pdf}
+\caption{Success versus latency on the completed 300-scene evaluation, with three seeds per scene. Values use the same runs as Table~\ref{tab:official}. All five selected configurations execute policy actions without world-model candidate ranking.}\label{fig:official-tradeoff}
+\end{figure}
+
+Using the same TD-MPC stage 2 checkpoint, direct policy execution succeeds in 150/200 episodes, ranking by predicted returns in 136/200, and ranking by Q values alone in 140/200. Ranking by predicted returns uses 16 candidates and a six-block horizon. Ranking reduces success in this tested configuration.
+
+A second comparison uses the provided frozen SMWM on 12 jitter scenes after a teacher places the first box. All compared methods start from the same verified simulator states and observations. The candidate set contains the original SMWM-FM policy's action block and eight horizontal wrist nudges with 10 mm total travel. Fingers and vertical commands remain unchanged. The model predicts the next visual features for each candidate and compares their change with a reference derived from five similar successful training episodes approaching the second grasp. A random-selection baseline uses the same candidates. Once the scripted teacher hands over control, selection uses images and executed actions. Simulator replay is used only to inspect the choices afterward.
+
+The original policy and random-selection baseline each achieve 2/12 stable second placements, while SMWM ranking achieves 1/12 (Appendix Figure~\ref{fig:ranking}). This scoring rule does not improve SMWM-FM after a scripted first placement. We have not tested whether it helps RS-IMLE when the policy controls the entire episode.
+
+\subsection{Experiment B: evidence across stages}
+Appendix Table~\ref{tab:stages} maps stage changes to successes out of 200 development episodes. The modified demonstrations (Section~3.1) lack a matched old-data versus new-data comparison, so their performance benefit remains unisolated.
+
+\paragraph{Observation history and encoder training.}
+At noise one, increasing frozen-SMWM history from three to eight observation times lowers success from 78 to 63. With three observation times, the frozen encoder reaches 78, its adapter 51, and fine-tuning 118 (Figure~\ref{fig:encoder}). At zero noise, fine-tuning also exceeds the adapter, 145 versus 83. Updating the encoder helps; extra history and the tested adapter do not.
+
+RGB features trained from scratch reach 161 with ten steps and zero noise. Comparison with the original frozen encoder changes both representation and noise, preventing encoder-only attribution.
+\begin{figure}[ht]
+\centering\includegraphics[width=.92\linewidth]{figures/encoder_diagnosis.pdf}
+\caption{Encoder diagnosis on 200 development episodes. All policies use ten flow steps. The first four configurations use three observation times and eight action-history blocks; the rightmost uses eight observation times. Missing bars denote unavailable matched settings.}\label{fig:encoder}
+\end{figure}
+
+\paragraph{Sampler and student training.}
+For the same RGB teacher, ten uniform Euler steps yield 161 successes and three steps with shift two yield 168. Step count and time grid change together. The one-pass RS-IMLE + distillation student reaches 176 with zero noise, versus 148 with noise one. This supports the combined student stage and zero-noise inference. Separate loss ablations are unavailable, so neither matching nor distillation receives individual credit for the gain.
+
+\paragraph{Additional rollout training.}
+TD-MPC improves from 130 to 150 successes after additional policy-rollout training, with ranking disabled in both evaluations. ACT-JEPA falls from 157 to 149 after additional failure-rollout training. An alternative student trained to combine integration steps achieves zero successes at one, two, and four steps. These negative results show that additional training and fewer sampling steps do not uniformly improve control.
+

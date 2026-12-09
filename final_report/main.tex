@@ -1,0 +1,40 @@
+\documentclass[11pt]{article}
+\usepackage[letterpaper,margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,graphicx,booktabs,tabularx}
+\usepackage{xurl,microtype,placeins,float}
+\renewcommand{\topfraction}{0.95}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\floatpagefraction}{0.8}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{2em}
+\title{Learning Efficient Visual Policies for Four-Box Stacking}
+\author{Kaifan Yu \and Mingjian Li \and Yifei Tang \and Yifan Hu}
+\date{CIS 6280 Final Project, Group 22}
+\begin{document}
+\maketitle
+\begin{abstract}
+This training-track project studies how visual features and policy training affect dexterous four-box stacking. We train a camera-only flow-matching teacher on modified scripted demonstrations, then train a student to generate five controls in one network pass using rejection-sampling implicit maximum likelihood estimation (RS-IMLE) and teacher distillation. On 300 validation scenes with three sampling seeds, the student achieves an average peak stack size of 3.810 boxes, 82.1\% full-tower success, and 3.35 ms per action block. Our ACT-JEPA-style model achieves the highest average peak stack size, 3.834 boxes, with 78.1\% success. RS-IMLE offers a strong balance of stacking performance and speed, with the highest full-tower success rate and lowest measured latency among the five evaluated visual policies. World-model candidate ranking does not improve success in the tested TD-MPC and SMWM-FM configurations. All six policies fail a small pilot with altered box counts and layouts. Image-based wrist correction later achieves 2--4\% full-tower success on 100 jitter scenes, compared with 0\% for the unmodified policy. Performance on familiar scenes therefore leaves substantial room for improvement on new layouts.
+\end{abstract}
+
+\input{sections/introduction}
+\input{sections/background}
+\input{sections/method}
+\input{sections/protocol}
+\input{sections/results}
+\input{sections/analysis}
+\FloatBarrier
+\input{sections/conclusion}
+
+\label{main-end}
+\clearpage
+\begingroup
+\small
+\bibliographystyle{plain}
+\bibliography{references}
+\endgroup
+\clearpage
+\appendix
+\small
+\input{sections/appendix}
+\end{document}
