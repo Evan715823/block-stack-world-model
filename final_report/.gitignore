@@ -1,4 +1,6 @@
 /build/
+# These are curated report evidence, not generated experiment runs.
+!/ref/**/runs/
 __pycache__/
 *.pyc
 *.aux
