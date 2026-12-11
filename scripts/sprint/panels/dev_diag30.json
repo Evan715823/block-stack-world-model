@@ -1,0 +1,40 @@
+{
+ "name": "dev_diag30",
+ "role": "diagnosis only (subset of the development panel): 22 scenes that failed in at least one sample of runs/g0-dev200-w6 followed by 8 scenes that passed in both",
+ "split": "val",
+ "scenes": [
+  103105,
+  103224,
+  103240,
+  103278,
+  103367,
+  103415,
+  103420,
+  103455,
+  103585,
+  103610,
+  103625,
+  103633,
+  103667,
+  103679,
+  103748,
+  103795,
+  103818,
+  103857,
+  103859,
+  103863,
+  103916,
+  103960,
+  103002,
+  103026,
+  103032,
+  103039,
+  103084,
+  103099,
+  103122,
+  103125
+ ],
+ "sample_seeds": [
+  0
+ ]
+}
