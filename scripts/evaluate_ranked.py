@@ -23,9 +23,12 @@ Example:
 
 Config keys: model (id in checkpoints.json), rank, candidates, candidate_noise, generate (blocks per
 candidate), action_sigma, tau (subgoal switching threshold of the staff planner), margin (keep
-candidate 0 unless another one is closer by this fraction). If RANK_STATS_DIR is set, every worker
-writes to <RANK_STATS_DIR>/<pid>.json how often a candidate other than 0 was executed, how far the
-candidates' first blocks are from candidate 0 on average, and how much the predicted distances differ.
+candidate 0 unless another one is closer by this fraction), subgoal ("staff": the planner's switching
+rule; "time": the subgoal frame that follows the current control on the demonstration's clock, for
+goal files recorded every goal_every controls). If RANK_STATS_DIR is set, every worker writes to
+<RANK_STATS_DIR>/<pid>.json how often a candidate other than 0 was executed, how far the candidates'
+first blocks are from candidate 0 on average, how far the executed block is from it (signed, per
+control dimension), and how much the predicted distances differ.
 """
 import json
 import os
@@ -45,18 +48,22 @@ class RankedAgent(adapter.ReleasedAgent):
     """Camera frames, the agent's own executed actions and the staff subgoal frames; the seed only seeds RNGs."""
 
     def __init__(self, checkpoint, model, world_model=None, rank='wm', candidates=8, candidate_noise=.5,
-                 generate=1, action_sigma=0., tau=.25, margin=0.):
+                 generate=1, action_sigma=0., tau=.25, margin=0., subgoal='staff', goal_every=80):
         if rank not in ('none', 'random', 'wm'):
             raise ValueError('rank must be "none", "random" or "wm"')
+        if subgoal not in ('staff', 'time') or goal_every < 1:
+            raise ValueError('subgoal must be "staff" or "time" and goal_every positive')
         if candidates < 1 or generate < 1 or min(candidate_noise, action_sigma) < 0 or not 0 <= margin < 1:
             raise ValueError('Invalid candidate count, chunk length, noise or margin')
         if rank == 'wm' and not world_model:
             raise ValueError('rank "wm" needs --world-model')
         self.rank, self.candidates, self.generate = rank, int(candidates), int(generate)
         self.tau, self.margin, self.action_sigma = float(tau), float(margin), float(action_sigma)
+        self.subgoal, self.goal_every = subgoal, int(goal_every)
         self.wm = self.goals = self.gap = None
         self.decisions = self.switched = 0
         self.spread = self.distance_range = 0.
+        self.shift = np.zeros(ACTION_DIM)
         # The released agent's escape option is the per-request switch to a second noise scale.
         escape = None if rank == 'none' else dict(mode='noise', noise_scale=float(candidate_noise))
         super().__init__(checkpoint, model, escape=escape)
@@ -91,6 +98,10 @@ class RankedAgent(adapter.ReleasedAgent):
             return self.wm.encode(x)[:, 0].float()
 
     def goal_index(self, z):
+        if self.subgoal == 'time':
+            # goals[j] was recorded at control goal_every*(j+1) of the demonstration.
+            self.index = min(len(self.goals)-1, self.block_index*STRIDE//self.goal_every)
+            return self.index
         while self.index < len(self.goals)-1 and \
                 (z-self.goals[self.index]).square().sum() < self.tau*self.gap[self.index]:
             self.index += 1
@@ -141,6 +152,7 @@ class RankedAgent(adapter.ReleasedAgent):
             if float(distance[best]) < (1-self.margin)*float(distance[0]):
                 choice = best
         self.previous = chunks[choice, 0].reshape(STRIDE, ACTION_DIM).copy()
+        self.shift += (self.previous-chunks[0, 0].reshape(STRIDE, ACTION_DIM)).mean(0)
         if self.wm is not None:
             block = (self.previous.reshape(-1)-self.wm_mean)/self.wm_std
             self.executed.append(self.torch.from_numpy(block).to('cuda:0'))
@@ -158,6 +170,7 @@ class RankedAgent(adapter.ReleasedAgent):
             (Path(folder)/f'{os.getpid()}.json').write_text(json.dumps(dict(
                 rank=self.rank, decisions=int(self.decisions), switched=int(self.switched),
                 mean_abs_diff_from_candidate0=self.spread/self.decisions,
+                mean_executed_shift_from_candidate0=(self.shift/self.decisions).tolist(),
                 mean_relative_distance_range=self.distance_range/self.decisions)))
 
 
