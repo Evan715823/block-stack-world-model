@@ -1,13 +1,23 @@
 REMAINING SUBMISSION ITEMS
 
-- Record baseline planner mean agent_s on the same GPU and compute the required ratio; current policy means are populated.
 - Record the actual evaluation GPU model from run provenance.
 - Record the final frozen submission commit.
-- Complete missing historical command records; Appendix I maps existing evidence and configurations.
-- Consider a matched full-episode RS-IMLE ranking comparison; existing Experiment A concerns TD-MPC and SMWM-FM.
+- Complete missing historical command records; Appendix K maps existing evidence and configurations.
+- The RS-IMLE ranking script (scripts/evaluate_ranked.py) is on branch sprint-yifan of the fork github.com/Evan715823/block-stack-world-model, not yet in the project repository; Appendix D cites the fork.
+
+Completed 2026-12-12: Section 6.1 failure analysis redone on the 900 unranked episodes of the official validation scenes (157 failures: 83 peak at three boxes, 44 reach four without holding, 30 stop at two or fewer; 102 end below their peak; 29 scenes fail in all three runs; no box width or material predicts failure, adjusted p >= 0.53). New Appendix E, scripts/failure_breakdown.py, ref/experiment_a_rsimle/failure_breakdown.json. The development-episode figures (24 failures, 17 net losses, 776 controls) moved to Appendix E. Appendix letters after D shifted by one; the Experiment B table is now Table 8. Wording trimmed to keep eight pages: compute-ratio paragraph (Section 4), additional-rollout paragraph (Section 5.3); the pointer to the failure montage moved from Implications to the image-correction paragraph (Section 6.2).
+
+Completed 2026-12-11: Experiment A for RS-IMLE with the provided world model, 300 official validation scenes, three seeds, four arms (no ranking 3.824, random among eight 3.713, SMWM ranking with the planner's subgoal rule 3.461, SMWM ranking with time-indexed subgoals 3.699 mean boxes); reports, hashes and paired comparisons in ref/experiment_a_rsimle/.
+
+Completed 2026-12-11: compute ratio for all five policies against the provided planner (137.96 s mean agent_s), one RTX 5070 Ti laptop GPU, six workers, first 30 validation scenes, seed 0; reports and hashes in ref/compute_ratio/. This is not the machine of the official 300-scene runs, whose GPU model is still unrecorded.
 
 Completed: official validation metrics and mean agent_s, protocol overview, Group 22 identification, and author-confirmed Codex use for implementation, literature search, and paper refinement.
 
 - Explicitly identify the final submission model and checkpoint after author selection; the current report emphasizes RS-IMLE but does not formally declare the choice.
 
 Experiment B revision complete: stage-to-evidence table and bounded interpretations; clean-data effect remains unisolated.
+
+Revision of 2026-12-11 (branch report-yifan):
+- report_draft.pdf on this branch was built with Tectonic 0.17 (XeTeX engine), not pdflatex. Rebuild with `make -C final_report report` before submission and re-check that the main text ends on page 8.
+- Section 3.1 now states that the supplied 20K dataset was recorded from a behavior-cloning teacher with full simulator state, as the course README says (the earlier draft said scripted controller).
+- Figure 1 is now a method overview (figures/method_overview.pdf); the former Figure 1 (demonstration preparation) moved to Appendix A. The camera frames in Figure 1 come from one scripted demonstration (validation scene 103002) rendered at 480 px.

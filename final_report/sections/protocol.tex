@@ -1,30 +1,27 @@
-\section{Experimental Protocol}
+\section{Protocol and Official Results}\label{sec:protocol}
 \paragraph{Development.}
 Development evaluation uses 100 validation scenes with sampling seeds 0 and 1, totaling 200 episodes per configuration. We report hands-free four-box success within 1,795 controls. Checkpoints and samplers were selected on these scenes. Repeating a scene with different sampling seeds does not create independent scenes. Policies with zero initial noise may repeat trajectories.
 
-\paragraph{Official validation.}
-The completed evaluation uses 300 validation scenes and seeds 0, 2, and 3. Its metric, \texttt{mean\_max\_placed}, averages each episode's peak goal-zone stack count and then averages the three seed reports. This differs from final stack count and full-tower success. Our wrapper loads the selected agent into the official Stage 5 evaluator without changing scenes, episode length, target count, or observation frequency. Visual agents receive images and their own executed actions. Privileged-state FM is evaluated separately as a diagnostic. Appendix~\ref{app:official} records the source and command.
+\paragraph{Official results.}
+The completed evaluation uses 300 validation scenes and seeds 0, 2, and 3. Its metric, \texttt{mean\_max\_placed}, averages each episode's peak goal-zone stack count and then averages the three seed reports. This differs from final stack count and full-tower success. Our wrapper loads the selected agent into the official Stage 5 evaluator without changing scenes, episode length, target count, or observation frequency. Visual agents receive images and their own executed actions. Privileged-state FM is evaluated separately as a diagnostic. Appendix~\ref{app:official} gives the command.
 
 \begin{table}[ht]
 \centering
-\caption{Official validation on 300 scenes and three sampling seeds. Baseline scores are supplied by the professor; dashes denote unavailable measurements.}\label{tab:official}
-\small\begin{tabular}{@{}lrrrr@{}}
+\caption{Official validation on 300 scenes and three sampling seeds. Baseline scores come from the course staff; compute ratios come from a separate timing run (see text).}\label{tab:official}
+\small\begin{tabular}{@{}lrrrrr@{}}
 \toprule
-Method & Mean boxes & \shortstack{Full tower\\(\%)} & \shortstack{Mean \texttt{agent\_s}\\(s/episode)} & \shortstack{Latency\\(ms/block)}\\
+Method & Mean boxes & \shortstack{Full tower\\(\%)} & \shortstack{Mean \texttt{agent\_s}\\(s/episode)} & \shortstack{Latency\\(ms/block)} & \shortstack{Compute\\ratio}\\
 \midrule
-Provided policy & 1.27 & -- & -- & --\\
-Provided planner & 1.41 & -- & -- & --\\
-RS-IMLE + distillation & 3.810 & 82.1 & 1.023 & 3.35\\
-RGB FM & 3.750 & 76.4 & 2.343 & 7.59\\
-SMWM FM & 3.719 & 72.4 & 10.729 & 34.45\\
-ACT-JEPA-style & 3.834 & 78.1 & 9.389 & 30.47\\
-TD-MPC2-style & 3.743 & 73.2 & 9.300 & 29.87\\
+Provided policy & 1.27 & -- & -- & -- & --\\
+Provided planner & 1.41 & -- & -- & -- & 1\\
+RS-IMLE + distillation & 3.810 & 82.1 & 1.023 & 3.35 & 0.011\\
+RGB FM & 3.750 & 76.4 & 2.343 & 7.59 & 0.028\\
+SMWM FM & 3.719 & 72.4 & 10.729 & 34.45 & 0.162\\
+ACT-JEPA-style & 3.834 & 78.1 & 9.389 & 30.47 & 0.131\\
+TD-MPC2-style & 3.743 & 73.2 & 9.300 & 29.87 & 0.128\\
 \bottomrule
 \end{tabular}
 \end{table}
-Mean \texttt{agent\_s} is agent computation time per episode; latency divides total agent time by the number of five-control blocks (Appendix~\ref{app:official}). The required compute ratio uses the baseline planner's mean \texttt{agent\_s} on the same GPU. Baseline timing is unavailable, so compliance with the $3\times$ cap remains unverified. These runs use six concurrent workers on GPU 0.
+Mean \texttt{agent\_s} is agent time per episode; latency divides total agent time by the number of five-control blocks (Appendix~\ref{app:official}). These runs use six workers on GPU 0 and did not time the planner, so the compute ratio (a policy's mean \texttt{agent\_s} over the planner's on the same GPU) comes from a separate run on one RTX 5070 Ti laptop GPU with six workers, on the first 30 validation scenes with seed 0. The planner averages 137.96 s per episode; all five are far inside the $3\times$ cap.
 
-ACT-JEPA leads peak count, while RS-IMLE leads full-tower success and measured speed. RS-IMLE uses 44\% of RGB FM's time per block. The 900 episodes reuse 300 scenes; observed rankings do not establish statistically reliable differences. Held-out evaluation is pending.
-
-\paragraph{OOD evaluation.}
-OOD studies include a small layout pilot, 12-scene diagnostics after a scripted first placement, and 100-scene correction tests from episode reset. Section~\ref{sec:ood} and Appendix~\ref{app:protocol-map} distinguish their protocols and evidence.
+ACT-JEPA leads peak count, while RS-IMLE leads full-tower success and measured speed. RS-IMLE uses 44\% of RGB FM's time per block. The 900 episodes reuse 300 scenes; observed rankings do not establish statistically reliable differences. Held-out evaluation is pending. The OOD studies use separate protocols, distinguished in Section~\ref{sec:ood} and Appendix~\ref{app:protocol-map}.

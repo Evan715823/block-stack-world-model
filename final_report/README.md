@@ -12,19 +12,37 @@ The main report is eight pages. Table 1 includes full-tower success and mean
 `agent_s` per episode; Appendix C retains the per-seed scores. Experiment B now
 maps observation history, encoder adaptation, sampler settings, combined student
 training, inference noise, and rollout training to recorded development results.
-Appendix Table 4 includes negative results and identifies the demonstration-data
+Appendix Table 8 includes negative results and identifies the demonstration-data
 change as lacking a matched performance comparison. The Group 22 title and
 completed author-confirmed Codex disclosure are included.
 
-Experiment A still covers TD-MPC and SMWM-FM ranking; no new RS-IMLE ranking
-experiment was run. Baseline timing and the final frozen submission commit remain
-outstanding. See the [revision audit](notes/experiment_b_revision.txt).
+Experiment A now covers three ranking comparisons. The new one ranks RS-IMLE's
+candidates with the provided world model on the 300 official validation scenes with
+three seeds (Table 2, Appendix D, `ref/experiment_a_rsimle/`): ranking lowers mean
+boxes from 3.824 to 3.461 under the planner's subgoal rule and to 3.699 with
+time-indexed subgoals, against 3.713 for a random choice among the same candidates.
+The TD-MPC and SMWM-FM comparisons are unchanged; the SMWM-FM protocol details and the
+success-versus-latency figure (now Appendix Figure 6) moved to the appendix to keep the
+main text at eight pages. Table 1 now reports the compute ratio of
+all five policies from a separate timing run (`ref/compute_ratio/`).
+
+Section 6.1 now analyses the 157 failures among the 900 unranked episodes of Table 2
+instead of the 24 development failures: where they stop, whether time ran out, how
+they follow the scene, and whether box width or material predicts them. Appendix E
+holds the table, the earlier development-episode figures, and the command
+(`scripts/failure_breakdown.py`, output in `ref/experiment_a_rsimle/failure_breakdown.json`).
+The Table 2 caption states that its rows are reruns, which explains 3.824 against 3.810
+in Table 1. The GPU model of
+the official runs and the final frozen submission commit remain outstanding. See the [revision audit](notes/experiment_b_revision.txt).
 
 ## Folder guide
 
 - `main.tex`, `sections/`, `references.bib`: editable paper and bibliography.
 - `report_draft.pdf`: checked-in review PDF; rebuild after paper edits.
 - `figures/`: ready-to-use PDF/PNG/SVG figures, generation scripts, and provenance JSON.
+  Figure 1 (`figures/method_overview.pdf`) is drawn in TikZ: sources in `figures/overview/` (`v2.tex` is the
+  version used; `v1`, `v3`, `v4` are unused alternatives), task frames in `figures/assets/`. Rebuild with
+  `pdflatex v2.tex` (or `tectonic v2.tex`) inside `figures/overview/` and copy the PDF to `figures/method_overview.pdf`.
 - `ref/`: copied requirements, presentation, literature metadata, experiment summaries,
   evaluator source snapshots, and provenance manifests. `ref/wm_project_info.docx`
   contains the original project requirements.

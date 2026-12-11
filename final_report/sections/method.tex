@@ -1,15 +1,15 @@
 \section{Method}
-Our main pipeline trains an RGB flow-matching teacher~\cite{lipman2023flow} on scripted demonstrations, then trains a student to generate actions in one network pass. Encoder and world-model variants test alternative ways to represent observations and use predicted outcomes.
-
-\subsection{Demonstration data and policy inputs}
-The supplied BC Policy 20K dataset contains 20,000 episodes collected by a scripted controller with access to simulator state. Data collection adds Gaussian action noise in 90\% of episodes, with scales between 0.005 and 0.2, and records executed actions. Such trajectories expose dynamics models to mistakes, but noisy executed controls are imperfect imitation targets. The supplied policy pipeline accordingly filters high-noise episodes. We instead re-record demonstrations with a modified scripted controller to obtain action targets without added noise.
-
-The resulting dataset contains 5,000 training rollouts and 100 separate validation rollouts, including unsuccessful episodes. The controller chooses box order by height and position on the table. It uses a common finger-opening setting calibrated for a 55 mm box. It still reads simulator state and adjusts finger closure to box width and material. No execution noise is added. Data preprocessing stores intended and executed actions separately, checks array shapes and finite values, verifies checksums, and computes normalization statistics from training data only (Figure~\ref{fig:data}). A 52-dimensional training-only target describes box size, material, and pose during training. Inference uses images and executed-action history only.
+Our main pipeline trains an RGB flow-matching teacher~\cite{lipman2023flow} on scripted demonstrations, then trains a student to generate actions in one network pass (Figure~\ref{fig:overview}). Encoder and world-model variants test alternative ways to represent observations and use predicted outcomes.
 
 \begin{figure}[ht]
-\centering\includegraphics[width=\linewidth]{figures/data_pipeline.pdf}
-\caption{Demonstration preparation. Intended and executed actions coincide in these noise-free recordings but remain separate fields. Box labels are used only during training.}\label{fig:data}
+\centering\includegraphics[width=\linewidth]{figures/method_overview.pdf}
+\caption{Method overview. Teacher and student share one network, which maps two camera views at three observation times and the last eight action blocks to a flow velocity. The teacher integrates it over three Euler steps; the student, initialized from the teacher, outputs a five-control block in one pass. Lanes report development successes out of 200 (Section~\ref{sec:results}) and latency per block (Table~\ref{tab:official}). Simulator state is used only in training. Frames are shown above policy resolution.}\label{fig:overview}
 \end{figure}
+
+\subsection{Demonstration data and policy inputs}\label{sec:data}
+The supplied BC Policy 20K dataset contains 20,000 episodes recorded from a behavior-cloning teacher that observes the full simulator state. Data collection adds Gaussian action noise in 90\% of episodes, with scales between 0.005 and 0.2, and records executed actions. Such trajectories expose dynamics models to mistakes, but noisy executed controls are imperfect imitation targets. The supplied policy pipeline accordingly filters high-noise episodes. We instead re-record demonstrations with a modified scripted controller to obtain action targets without added noise.
+
+The resulting dataset contains 5,000 training rollouts and 100 separate validation rollouts, including unsuccessful episodes. The controller chooses box order by height and position on the table. It uses a common finger-opening setting calibrated for a 55 mm box. It still reads simulator state and adjusts finger closure to box width and material. No execution noise is added. Data preprocessing stores intended and executed actions separately, checks array shapes and finite values, verifies checksums, and computes normalization statistics from training data only (Appendix Figure~\ref{fig:data}). Simulator state enters only during training, through the scripted controller and a 52-dimensional auxiliary target describing box size, material, and pose. At test time the visual policies receive only camera images and their own executed actions; the episode seed only seeds the action sampler.
 
 \subsection{RGB teacher and encoder variants}
 The RGB teacher uses three observations and eight previous action blocks. Its convolutional encoder combines the two camera views side by side, pools their features on a spatial grid, and projects the result to 192 features. An eight-layer, eight-head transformer of width 512 predicts up to 16 future action blocks. The deployed controller executes one five-control block before observing again.
@@ -30,7 +30,7 @@ Following rejection-based implicit matching~\cite{vashist2024rsimle,rana2025imle
 \begin{equation}
  g_\theta(c,z)=z-v_\theta(c,z,1).
 \end{equation}
-For each example, it draws 20 Gaussian noise candidates $z_k$ and computes $d_k=\|g_\theta(c,z_k)-a_1\|_2/\sqrt{125}$. It selects the nearest candidate satisfying $d_k>\epsilon$, with recorded rejection radius $\epsilon=0.0063429$ in normalized action units. $\mathcal L_{\mathrm{match}}$ averages coordinate-wise squared error over valid first blocks with an eligible candidate; it is zero if no candidate qualifies. Candidate search does not propagate gradients. Training on the selected candidate updates both the action network and visual encoder.
+For each example, it draws 20 Gaussian noise candidates $z_k$ and computes $d_k=\|g_\theta(c,z_k)-a_1\|_2/\sqrt{125}$. It selects the nearest candidate satisfying $d_k>\epsilon$, with recorded rejection radius $\epsilon=0.0063429$ in normalized action units. $\mathcal L_{\mathrm{match}}$ averages coordinate-wise squared error over valid first blocks with an eligible candidate; it is zero if none qualifies. Candidate search does not propagate gradients. The selected candidate trains both the action network and visual encoder.
 
 The student also matches $T(c,z)$, the fixed teacher's output after ten uniformly spaced Euler steps from the same noise input. Distillation draws zero noise with probability 0.25 and Gaussian noise otherwise. The combined objective is
 \begin{equation}
