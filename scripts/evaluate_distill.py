@@ -69,6 +69,10 @@ def resolve_scenes(args):
             raise ValueError('Final panel must contain test scenes exclusively')
         if args.scenes != len(scenes) or (args.sample_seeds is not None and args.sample_seeds != panel['sample_seeds']):
             raise ValueError('Final evaluation must use the full predeclared panel')
+    elif role == 'selection':
+        # sprint-yifan: any validation-split panel (S_sel, S_conf); never test scenes.
+        if any(scene_split(s) != 'val' for s in scenes):
+            raise ValueError('Selection panels must contain validation scenes exclusively')
     elif any(not 103000 <= s < 104000 or scene_split(s) != 'val' for s in scenes):
         raise ValueError('Only 103000-range validation scenes are allowed')
     if len(scenes) != len(set(scenes)):
@@ -91,7 +95,7 @@ def main():
     p.add_argument('--encoder', type=Path)
     p.add_argument('--kind', choices=('distill', 'baseline', 'teacher', 'scripted'), default='distill')
     p.add_argument('--panel', type=Path)
-    p.add_argument('--panel-role', choices=('development', 'final'), default='development')
+    p.add_argument('--panel-role', choices=('development', 'selection', 'final'), default='development')
     p.add_argument('--selection-manifest', type=Path)
     p.add_argument('--scripted-visual', action='store_true', help='Use image-imitable teacher order and hand shape')
     p.add_argument('--scripted-recovery', action='store_true', help='Enable bounded retries for scripted teacher evaluation')
@@ -120,6 +124,20 @@ def main():
     p.add_argument('--cuda-graph', choices=('off', 'on', 'verify'), default='off',
                    help='Replay the flow sampler as a CUDA graph; verify also runs eager per batch and logs differences')
     p.add_argument('--smoke', action='store_true')
+    p.add_argument('--escape', choices=('off', 'noise', 'policy', 'random'), default='off',
+                   help='Stall escape: noisy sampling, a second checkpoint, or random-timing control arm')
+    p.add_argument('--escape-window', type=int, default=12, help='K decisions inspected by the stall detector')
+    p.add_argument('--escape-wrist-mm', type=float, default=3.)
+    p.add_argument('--escape-finger-rad', type=float, default=.10)
+    p.add_argument('--escape-blocks', type=int, default=6, help='M decisions taken from the escape sampler')
+    p.add_argument('--escape-cooldown', type=int, default=12)
+    p.add_argument('--escape-warmup', type=int, default=12)
+    p.add_argument('--escape-max', type=int, default=12)
+    p.add_argument('--escape-noise', type=float, default=.5, help='Initial-noise multiplier of escape decisions')
+    p.add_argument('--escape-random-rate', type=float, default=0., help='Per-decision trigger probability (random arm)')
+    p.add_argument('--escape-policy', type=Path, help='Second distill checkpoint used for escape decisions (--escape policy)')
+    p.add_argument('--escape-flow-steps', type=int, default=3)
+    p.add_argument('--escape-time-shift', type=float, default=2.)
     p.add_argument('--reference-results', type=Path)
     args = p.parse_args()
     if args.panel_role == 'final' and args.smoke:
@@ -138,6 +156,10 @@ def main():
         p.error('--state-estimator requires --kind distill')
     if args.cuda_graph != 'off' and args.kind != 'distill':
         p.error('--cuda-graph requires --kind distill')
+    if args.escape != 'off' and args.kind != 'distill':
+        p.error('--escape requires --kind distill')
+    if (args.escape == 'policy') != (args.escape_policy is not None):
+        p.error('--escape policy and --escape-policy go together')
     from assignment.experiments.distill_eval import configure_renderer
     args.egl_device = configure_renderer(args.renderer, args.egl_device)
     for key in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'LP_NUM_THREADS'):
@@ -155,7 +177,10 @@ def main():
                                   args.flow_steps, args.ensemble, args.execute_blocks,
                                   input_clip=args.input_clip, state_estimator=args.state_estimator,
                                   noise_scale=args.noise_scale, cuda_graph=args.cuda_graph,
-                                  solver=args.solver, time_shift=args.time_shift))
+                                  solver=args.solver, time_shift=args.time_shift,
+                                  escape_noise=args.escape_noise if args.escape != 'off' else None,
+                                  escape_policy=args.escape_policy, escape_flow_steps=args.escape_flow_steps,
+                                  escape_time_shift=args.escape_time_shift))
     if server and server.use_phase and not args.allow_shadow_phase_diagnostic:
         raise ValueError('Shadow phase does not track student progress. This invalid phase-input test is disabled; '
                          'use --allow-shadow-phase-diagnostic only to inspect the failure mode.')
@@ -169,7 +194,17 @@ def main():
                     scripted_visual=args.scripted_visual, scripted_recovery=args.scripted_recovery,
                     input_clip=getattr(server, 'input_clip', None),
                     render=server.visual if server else False)
-    source_files = [ROOT/'scripts/evaluate_distill.py', ROOT/'assignment/experiments/distill_eval.py']
+    if args.escape != 'off':
+        from assignment.experiments.stall_escape import EscapeConfig
+        settings['escape'] = EscapeConfig(mode=args.escape, window=args.escape_window, wrist_mm=args.escape_wrist_mm,
+            finger_rad=args.escape_finger_rad, blocks=args.escape_blocks, cooldown=args.escape_cooldown,
+            warmup=args.escape_warmup, max_escapes=args.escape_max, noise_scale=args.escape_noise,
+            random_rate=args.escape_random_rate).to_dict()
+        settings['escape_policy_sha256'] = digest(args.escape_policy) if args.escape_policy else None
+        settings['escape_sampler'] = (dict(flow_steps=args.escape_flow_steps, time_shift=args.escape_time_shift)
+                                      if args.escape_policy else None)
+    source_files = [ROOT/'scripts/evaluate_distill.py', ROOT/'assignment/experiments/distill_eval.py',
+                    ROOT/'assignment/experiments/stall_escape.py']
     source_files += list((ROOT/'assignment/training').rglob('*.py'))
     source_files += list((ROOT/'cube_pick').glob('*.py'))
     protocol = dict(policy=str(args.policy.resolve()) if args.policy else None,

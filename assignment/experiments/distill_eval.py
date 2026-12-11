@@ -295,7 +295,8 @@ class BatchedPolicyServer:
     """Own one encoder/policy copy; batch independent episode requests."""
     def __init__(self, policy, encoder=None, kind='distill', device='cuda:0',
                  flow_steps=10, ensemble=False, execute_blocks=1, input_clip=None, state_estimator=None,
-                 noise_scale=1.0, cuda_graph='off', solver='euler', time_shift=1.):
+                 noise_scale=1.0, cuda_graph='off', solver='euler', time_shift=1.,
+                 escape_noise=None, escape_policy=None, escape_flow_steps=3, escape_time_shift=2.):
         import torch
         if not isinstance(execute_blocks, int) or execute_blocks < 1:
             raise ValueError('execute_blocks must be a positive integer')
@@ -389,6 +390,23 @@ class BatchedPolicyServer:
                 self.z_mean = torch.as_tensor(self.info['z_mean'], dtype=torch.float32, device=device)
                 self.z_std = torch.as_tensor(self.info['z_std'], dtype=torch.float32, device=device)
         self.model.eval().requires_grad_(False)
+        # Stall escape (sprint-yifan): requests flagged escape=True use escape_noise instead of
+        # noise_scale and, if a second checkpoint is given, are sampled from it.
+        if escape_noise is not None and (not math.isfinite(escape_noise) or escape_noise < 0):
+            raise ValueError('escape_noise must be finite and nonnegative')
+        self.escape_noise = None if escape_noise is None else float(escape_noise)
+        self.escape_flow_steps, self.escape_time_shift = int(escape_flow_steps), float(escape_time_shift)
+        self.fallback, self.escape_requests = None, 0
+        if escape_policy is not None:
+            if kind != 'distill' or cuda_graph != 'off':
+                raise ValueError('An escape policy requires an eager distill policy')
+            from assignment.training.training.distill_policy import load_distill_policy
+            self.fallback, fallback_info = load_distill_policy(escape_policy, device)
+            if self.fallback.cfg != self.model.cfg or not (
+                    np.allclose(fallback_info['action_mean'], self.info['action_mean'])
+                    and np.allclose(fallback_info['action_std'], self.info['action_std'])):
+                raise ValueError('Escape policy must share the input contract and action statistics')
+            self.fallback.eval().requires_grad_(False)
         if self.cuda_graph != 'off':
             from assignment.training.training.cuda_graph import CudaGraphSampler
             self.graph_sampler = CudaGraphSampler(self.model, self.device)
@@ -453,11 +471,26 @@ class BatchedPolicyServer:
                             self.generators[key] = torch.Generator(self.device).manual_seed(key[0]+1_000_000*key[1])
                         noise.append(torch.randn((self.generate, STRIDE*ACTION_DIM), device=self.device,
                                                  generator=self.generators[key]))
-                    noise = torch.stack(noise)*self.noise_scale
+                    flags = [bool(request.get('escape')) for request in requests]
+                    self.escape_requests += sum(flags)
+                    if any(flags) and self.escape_noise is not None:
+                        scales = torch.tensor([self.escape_noise if flag else self.noise_scale for flag in flags],
+                                              device=self.device)
+                        noise = torch.stack(noise)*scales[:, None, None]
+                    else:
+                        noise = torch.stack(noise)*self.noise_scale
                     if self.kind == 'distill':
                         if self.graph_sampler is None:
                             actions = self.model.sample(inputs, steps=self.generate, n_steps=self.flow_steps, noise=noise,
                                                         **self.sampler_options)
+                            if self.fallback is not None and any(flags):
+                                index = torch.tensor([i for i, flag in enumerate(flags) if flag], device=self.device)
+                                subset = {name: value[index] for name, value in inputs.items()}
+                                options = ({} if self.escape_time_shift == 1 else
+                                           dict(solver='euler', time_shift=self.escape_time_shift))
+                                actions = actions.float()
+                                actions[index] = self.fallback.sample(subset, steps=self.generate,
+                                    n_steps=self.escape_flow_steps, noise=noise[index], **options).float()
                         elif self.cuda_graph == 'on':
                             actions = self.graph_sampler.sample(inputs, self.generate, self.flow_steps, noise,
                                                                 **self.sampler_options)
@@ -501,6 +534,7 @@ class BatchedPolicyServer:
         graph = None if self.graph_sampler is None else dict(mode=self.cuda_graph, **self.graph_sampler.stats(),
             **(self.graph_check if self.cuda_graph == 'verify' else {}))
         return dict(batches=self.calls, requests=self.requests, seconds=self.seconds, cuda_graph=graph,
+                    escape_requests=self.escape_requests,
                     mean_batch_size=self.requests/self.calls if self.calls else None,
                     model_processes=1, device=str(self.device),
                     normalized_inputs_before_clip=dict(values=self.input_values,
@@ -559,6 +593,8 @@ def run_episode(job):
     horizon = settings['horizon']
     env = make_environment(scene, horizon)
     history = ExecutedHistory(settings.get('n_prev_blocks', 0))
+    from assignment.experiments.stall_escape import StallDetector
+    detector = StallDetector(settings.get('escape'), seed=scene+1_000_000*sample)
     ensemble = TemporalEnsemble()
     tracker = StageTracker()
     progress = PlacementProgress(env.start_count)
@@ -590,6 +626,7 @@ def run_episode(job):
                 block_index = step//STRIDE
                 if controls:
                     history.append(controls)
+                    detector.observe(controls)
                     controls = []
                 if settings.get('render', settings['kind'] != 'teacher'):
                     frame = np.concatenate(list(env.env.render()), axis=1)
@@ -605,7 +642,7 @@ def run_episode(job):
                     if scripted is None:
                         raw['prev_actions'], raw['prev_mask'] = history.arrays()
                         request = dict(worker=_WORKER_ID, scene_seed=scene, sample_seed=sample,
-                                       block_index=block_index, observation=raw)
+                                       block_index=block_index, observation=raw, escape=detector.decide())
                         before = time.monotonic()
                         _REQUESTS.put(request)
                         while True:
@@ -656,7 +693,7 @@ def run_episode(job):
                 break
         success = bool(final_info.get('success', False))
         trace_file = None
-        if not success and os.environ.get('BENCHMARK_TRACE_DIR'):
+        if (not success or os.environ.get('BENCHMARK_TRACE_ALL')) and os.environ.get('BENCHMARK_TRACE_DIR'):
             from pathlib import Path
             trace_dir = Path(os.environ['BENCHMARK_TRACE_DIR'])
             trace_dir.mkdir(parents=True, exist_ok=True)
@@ -675,6 +712,7 @@ def run_episode(job):
                     oracle_events=shadow.events if shadow is not None else None,
                     initial_state_sha256=initial_hash, action_sha256=action_hash.hexdigest(),
                     seconds=time.monotonic()-started, inference_seconds=inference_seconds,
+                    **(detector.stats() if settings.get('escape') else {}),
                     **progress.result(step if oracle_exhausted else step+1))
     finally:
         env.close()
