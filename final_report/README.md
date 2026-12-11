@@ -8,6 +8,9 @@ for unresolved submission items. The folder name does not imply submission appro
 
 ## Current revision
 
+[HANDOFF.md](HANDOFF.md) lists what branch `report-yifan` changed, where the evidence
+is, and what is still open before submission.
+
 The main report is eight pages. Table 1 includes full-tower success and mean
 `agent_s` per episode; Appendix C retains the per-seed scores. Experiment B now
 maps observation history, encoder adaptation, sampler settings, combined student
@@ -46,7 +49,7 @@ the official runs and the final frozen submission commit remain outstanding. See
 - `ref/`: copied requirements, presentation, literature metadata, experiment summaries,
   evaluator source snapshots, and provenance manifests. `ref/wm_project_info.docx`
   contains the original project requirements.
-- `scripts/`: official-result aggregation helper.
+- `scripts/`: official-result aggregation helper and the failure-breakdown script.
 - `notes/`: review/audit records and submission checklist. Historical notes can describe
   earlier drafts; `working_folder_history.txt` and `original_skill.md` are archived context.
 - `planning/`: original preparation document (`.tex` and `.pdf`), not the current paper.
