@@ -81,7 +81,22 @@ def parser():
     p.add_argument('--stop-after', type=int, help='Stop at this step without changing the LR schedule')
     p.add_argument('--resume', action='store_true', help='Continue from --out/training.pt')
     p.add_argument('--threads', type=int, default=4)
+    p.add_argument('--teacher-graph', choices=('on', 'off'), default='on',
+                   help='off: sample the teacher eagerly; same arithmetic without the CUDA graph\'s static '
+                        'memory pool (about 3 GiB at batch 256), for 12 GB GPUs')
     return p
+
+
+class EagerSampler:
+    """CudaGraphSampler's interface without a captured graph."""
+
+    def __init__(self, model):
+        self.model = model
+
+    @torch.no_grad()
+    def sample(self, inputs, steps, n_steps, noise, **options):
+        with torch.autocast('cuda', torch.bfloat16, cache_enabled=False):
+            return self.model.sample(inputs, steps=steps, n_steps=n_steps, noise=noise, **options)
 
 
 def drop_history(inputs, p, generator):
@@ -247,7 +262,7 @@ def run(args):
     # norm elsewhere in the raw-RGB policy); drop_history() applies it to the inputs.
     student.eval().requires_grad_(True)
     ema = copy.deepcopy(student).requires_grad_(False)
-    teacher_graph = CudaGraphSampler(teacher, device)
+    teacher_graph = CudaGraphSampler(teacher, device) if args.teacher_graph == 'on' else EagerSampler(teacher)
 
     train = DistillData(args.data, 'train', cfg.horizon, device, cfg.label_source, cfg.context,
                         history_blocks=cfg.n_prev_blocks, input_clip=cfg.input_clip, vision_mode=cfg.vision_mode)

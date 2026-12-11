@@ -6,10 +6,10 @@ set -uo pipefail
 PACK="$1"; NAME="$2"; PY=../venv-torch/bin/python; OUT=../runs/train; FM="$OUT/$NAME-rgb-fm"; ST="$OUT/$NAME-rs-imle"
 export PYTHONDONTWRITEBYTECODE=1; mkdir -p "$OUT"
 fm=(--data "$PACK" --family encoderFM --out "$FM" --steps 100000 --batch 64 --accumulation-steps 4 --context 3
-    --history-blocks 8 --vision-mode raw --auxiliary-loss-weight 0.1 --input-clip 5 --save-every 5000)
+    --history-blocks 8 --vision-mode raw --auxiliary-loss-weight 0.1 --input-clip 5 --save-every 5000 --eval-batch 64)
 st=(--init "$FM/policy.pt" --data "$PACK" --out "$ST" --steps 60000 --batch 256 --lr 1e-4 --warmup 500 --blocks 1
     --candidates 20 --epsilon auto --epsilon-quantile 0.1 --imle-weight 1 --distill-weight 1
-    --zero-noise-fraction 0.25 --teacher-steps 10)
+    --zero-noise-fraction 0.25 --teacher-steps 10 --teacher-graph off)
 for attempt in 1 2 3; do
   [ -f "$FM/step-100000.pt" ] && break
   if [ -f "$FM/training.pt" ]; then "$PY" -m assignment.training.training.train_distill "${fm[@]}" --resume "$FM/training.pt"
